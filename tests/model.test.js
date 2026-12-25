@@ -58,3 +58,31 @@ test('фильтры, счётчики, сортировка и группы', (
   assert.deepEqual(M.groupItems(items, i => ({ key: i.a })).map(g => [g.key, g.items.length]), [['x', 2], ['y', 1]]);
   assert.ok(M.matches(M.normalize('Ещё Флоу'), M.tokens('флоу ЕЩЕ')));
 });
+
+test('зависимости: нет циклов, поздних модулей и расхождений с документами', () => {
+  const units = new Map(C.units.map(u => [u.id, u]));
+  const doc = name => fs.readFileSync(path.join(__dirname, '..', 'academy', name), 'utf8');
+  const program = doc('01_Master_Curriculum.md'), map = doc('04_Knowledge_Dependency_Map.md');
+  const done = new Set();
+  const visit = (id, trail) => {
+    assert.ok(!trail.includes(id), 'цикл: ' + [...trail, id].join(' → '));
+    if (done.has(id)) return;
+    for (const p of units.get(id).prerequisites) visit(p, [...trail, id]);
+    done.add(id);
+  };
+  const list = ids => ids.join(', ') || '—';
+  for (const u of C.units) {
+    for (const id of u.prerequisites) {
+      const p = units.get(id);
+      assert.ok(p, `${u.id}: нет темы ${id}`);
+      assert.ok(p.module <= u.module, `${u.id} ждёт ${id} из более позднего модуля`);
+      assert.ok(p.category !== 'Elective' || u.category === 'Elective', `${u.id} ждёт дополнительную ${id}`);
+    }
+    assert.equal(new Set(u.prerequisites).size, u.prerequisites.length, u.id);
+    visit(u.id, []);
+    const section = program.slice(program.indexOf(`### ${u.id} · `)).split('\n')[2];
+    assert.ok(section.endsWith('Предпосылки ' + list(u.prerequisites)), `01: ${u.id}`);
+    const next = C.units.filter(x => x.prerequisites.includes(u.id)).map(x => x.id);
+    assert.ok(map.includes(`| ${u.id} · ${u.title} | ${list(u.prerequisites)} | ${list(next)} |`), `04: ${u.id}`);
+  }
+});
