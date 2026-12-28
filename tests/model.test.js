@@ -55,6 +55,9 @@ test('фильтры, счётчики, сортировка и группы', (
   assert.deepEqual(M.facetCounts(items, facets, { a: ['x'] }), { a: { x: 2, y: 1 }, n: { null: 1, 1: 1 } });
   assert.deepEqual(M.sortItems(items, i => i.n, 'asc').map(i => i.order), [2, 1, 0]);
   assert.deepEqual(M.sortItems(items, i => i.n, 'desc').map(i => i.order), [1, 2, 0]);
+  const levels = dir => [{ get: i => i.a, dir: 'asc' }, { get: i => i.n, dir }];
+  assert.deepEqual(M.sortLevels([...items, { order: 3, a: 'x', n: 5 }], levels('desc')).map(i => i.order), [3, 2, 0, 1]);
+  assert.deepEqual(M.sortLevels([...items, { order: 3, a: 'x', n: 5 }], levels('asc')).map(i => i.order), [2, 3, 0, 1]);
   assert.deepEqual(M.groupItems(items, i => ({ key: i.a })).map(g => [g.key, g.items.length]), [['x', 2], ['y', 1]]);
   assert.ok(M.matches(M.normalize('Ещё Флоу'), M.tokens('флоу ЕЩЕ')));
 });

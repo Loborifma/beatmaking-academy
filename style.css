@@ -102,6 +102,11 @@ section.card > :not(button, .button) { justify-self: stretch; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .toolbar input { flex: 1 1 220px; min-width: 0; }
 .toolbar .narrow { display: none; }
+.sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 14px; margin-top: -11px; }
+.sort-level { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.sort-level button { padding: 7px 12px; }
+.add-sort { background: none; border-style: dashed; color: var(--muted); font-size: 14px; width: 172px; }
+.add-sort option { background: var(--field); color: var(--text); }
 .select { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .select select { color: var(--text); font-size: 14px; }
 .segmented { display: inline-flex; flex-wrap: wrap; justify-self: start; }
@@ -260,8 +265,12 @@ th, td { text-align: left; vertical-align: top; padding: 7px 10px; border: 1px s
   .hero, .grid.modules, .subjects { grid-template-columns: minmax(0, 1fr) !important; }
   .toolbar input { flex-basis: 55%; font-size: 16px; }
   .toolbar .narrow { display: block; }
-  .select > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .toolbar .select > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .toolbar .select { flex: 1 1 30%; }
+  .sort-level { width: 100%; }
+  .sort-level .select { flex: 1; min-width: 0; }
+  .sort-level .select > span { width: 58px; flex: none; }
+  .sort-level select { flex: 1; min-width: 0; }
   .toolbar .select select { width: 100%; }
   .facets { display: none; margin-top: -8px; }
   .facets.open { display: grid; }

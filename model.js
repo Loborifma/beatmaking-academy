@@ -188,13 +188,18 @@
   }
   const compare = (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'ru', { numeric: true });
   // Пустые значения всегда в конце, равные сохраняют исходный порядок.
-  function sortItems(items, get, dir) {
-    const sign = dir === 'desc' ? -1 : 1;
-    return items.map(x => [x, get(x)]).sort(([a, va], [b, vb]) => {
-      if (va == null || vb == null) return (va == null) - (vb == null) || a.order - b.order;
-      return sign * compare(va, vb) || a.order - b.order;
+  // Каждый уровень { get, dir } упорядочивает элементы, равные по предыдущим.
+  function sortLevels(items, levels) {
+    return items.map(x => [x, levels.map(l => l.get(x))]).sort(([a, va], [b, vb]) => {
+      for (let i = 0; i < levels.length; i++) {
+        const x = va[i], y = vb[i];
+        const diff = x == null || y == null ? (x == null) - (y == null) : (levels[i].dir === 'desc' ? -1 : 1) * compare(x, y);
+        if (diff) return diff;
+      }
+      return a.order - b.order;
     }).map(([x]) => x);
   }
+  const sortItems = (items, get, dir) => sortLevels(items, [{ get, dir }]);
   function groupItems(items, get) {
     const groups = new Map();
     for (const x of items) {
@@ -205,7 +210,7 @@
     return [...groups.values()].sort((a, b) => compare(a.rank ?? a.key, b.rank ?? b.key));
   }
 
-  const api = { INTERVALS, STATUS, PRIMARY, SECURE, INTEGRATED, localToday, addDays, daysBetween, validate, criterionState, build, progress, normalize, tokens, matches, applyFacets, facetCounts, sortItems, groupItems };
+  const api = { INTERVALS, STATUS, PRIMARY, SECURE, INTEGRATED, localToday, addDays, daysBetween, validate, criterionState, build, progress, normalize, tokens, matches, applyFacets, facetCounts, sortItems, sortLevels, groupItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AcademyModel = api;
 })(globalThis);
