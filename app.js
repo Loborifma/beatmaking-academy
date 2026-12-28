@@ -77,6 +77,7 @@ function savePrefs(name, values) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
 }
 
+const sortDir = (list, key) => list.sorts[key].dir || 'asc';
 function parseHash(hash) {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const name = Object.hasOwn(PAGES, path) ? path : 'home';
@@ -85,9 +86,11 @@ function parseHash(hash) {
   if (list) {
     for (const f of list.facets()) params[f.key] = params[f.key] ? params[f.key].split(',') : [];
     const saved = prefs[name] || {};
-    if (!Object.hasOwn(list.sorts, params.sort)) params.sort = Object.hasOwn(list.sorts, saved.sort) ? saved.sort : list.defaults.sort;
+    const levels = v => [...new Set([v ?? []].flat().join(',').split(','))].filter(k => Object.hasOwn(list.sorts, k));
+    const dirs = (params.dir || '').split(',');
+    params.sort = [params.sort, saved.sort, list.defaults.sort].map(levels).find(x => x.length);
+    params.dir = params.sort.map((k, i) => ['asc', 'desc'].includes(dirs[i]) ? dirs[i] : sortDir(list, k));
     if (!Object.hasOwn(list.groups, params.group)) params.group = Object.hasOwn(list.groups, saved.group) ? saved.group : list.defaults.group;
-    if (!['asc', 'desc'].includes(params.dir)) params.dir = list.sorts[params.sort].dir || 'asc';
     if (list.views && !Object.hasOwn(list.views, params.view)) params.view = saved.view || list.defaults.view;
     if (list.scopes && !Object.hasOwn(list.scopes, params.scope)) params.scope = list.defaults.scope;
   }
@@ -96,8 +99,9 @@ function parseHash(hash) {
 function currentHash(extra = {}) {
   const params = { ...state, ...extra }, list = LISTS[page];
   if (list) {
-    if (params.dir === (list.sorts[params.sort].dir || 'asc')) delete params.dir;
-    for (const [k, v] of Object.entries(list.defaults)) if (params[k] === v && !(prefs[page]?.[k] && prefs[page][k] !== v)) delete params[k];
+    if (params.sort.every((k, i) => params.dir[i] === sortDir(list, k))) delete params.dir;
+    params.sort = params.sort.join(',');
+    for (const [k, v] of Object.entries(list.defaults)) if (params[k] === v && !(prefs[page]?.[k] && String(prefs[page][k]) !== v)) delete params[k];
   }
   return hashFor(page, params);
 }
@@ -164,6 +168,8 @@ const dueBucket = s => !s ? 'none' : s < model.today ? 'late' : s === model.toda
 const DUE = [['late', 'Просрочено'], ['today', 'Сегодня'], ['week', 'В ближайшие 7 дней'], ['later', 'Позже'], ['none', 'Не назначено']];
 const dueGroup = s => { const k = dueBucket(s), i = DUE.findIndex(x => x[0] === k); return { key: k, label: DUE[i][1], rank: i }; };
 const subjectGroup = u => ({ key: u.subject, label: u.subjectName, rank: Object.keys(model.C.subjects).indexOf(u.subject) });
+const subjectRank = u => u ? Object.keys(model.C.subjects).indexOf(u.subject) : null;
+const moduleFacet = get => ({ key: 'module', label: 'Модуль', get, options: () => model.C.modules.map(m => [m.id, `${m.id}. ${m.title}`]) });
 const NO_GROUP = { label: 'Без групп' };
 
 const LISTS = {
@@ -176,7 +182,7 @@ const LISTS = {
     views: { list: ['☰', 'Списком'], cards: ['▦', 'Карточками с критериями'] },
     facets: () => [
       subjectFacet(u => u.subject),
-      { key: 'module', label: 'Модуль', get: u => u.module, options: () => model.C.modules.map(m => [m.id, `${m.id}. ${m.title}`]) },
+      moduleFacet(u => u.module),
       { key: 'status', label: 'Статус', get: u => u.status, options: () => STATUS.map((s, i) => [i, s]) },
       { key: 'access', label: 'Доступ', get: u => u.unlocked ? 'open' : 'locked', options: () => [['open', 'Открыта'], ['locked', 'Ждёт предпосылок']] },
       { key: 'due', label: 'Повторение', get: u => dueBucket(u.due), options: () => DUE },
@@ -190,9 +196,11 @@ const LISTS = {
       ['Пора повторить', { due: ['late', 'today'] }], ['Есть пробел', { gap: ['open'] }], ['Проекты', { subject: ['PJ', 'RP'] }]
     ],
     sorts: {
-      order: { label: 'По программе', get: u => u.order },
-      title: { label: 'По названию', get: u => u.title },
-      id: { label: 'По коду', get: u => u.id },
+      order: { label: 'По программе', get: u => u.order, unique: true },
+      subject: { label: 'По направлению', get: subjectRank },
+      module: { label: 'По модулю', get: u => u.module },
+      title: { label: 'По названию', get: u => u.title, unique: true },
+      id: { label: 'По коду', get: u => u.id, unique: true },
       status: { label: 'По статусу', get: u => u.status, dir: 'desc' },
       due: { label: 'По дате повторения', get: u => u.due },
       last: { label: 'По последней проверке', get: u => u.last, dir: 'desc' },
@@ -226,6 +234,7 @@ const LISTS = {
     },
     facets: () => [
       subjectFacet(c => c.unit.subject),
+      moduleFacet(c => c.unit.module),
       { key: 'due', label: 'Срок', get: c => dueBucket(c.due), options: () => DUE },
       { key: 'dim', label: 'Критерий', get: c => c.dim, options: () => Object.entries(DIM) },
       { key: 'grade', label: 'Последняя оценка', get: c => c.grade ?? 'none', options: () => [...GRADE.map((g, i) => [i, g]), ['none', 'Нет оценки']] },
@@ -235,7 +244,9 @@ const LISTS = {
       { key: 'day', label: 'День', hidden: true, get: c => c.due, options: () => state.day.map(d => [d, day(d)]) }
     ],
     sorts: {
-      order: { label: 'По приоритету', get: c => c.order },
+      order: { label: 'По приоритету', get: c => c.order, unique: true },
+      subject: { label: 'По направлению', get: c => subjectRank(c.unit) },
+      module: { label: 'По модулю', get: c => c.unit.module },
       due: { label: 'По сроку', get: c => c.due },
       grade: { label: 'По оценке', get: c => c.grade },
       streak: { label: 'По серии', get: c => c.streak },
@@ -267,18 +278,21 @@ const LISTS = {
       { key: 'grade', label: 'Оценка', get: r => r.grade ?? 'none', options: () => GRADE.map((g, i) => [i, g]) },
       { key: 'dim', label: 'Критерий', get: r => r.dim ?? 'none', options: () => Object.entries(DIM) },
       subjectFacet(r => r.unit?.subject ?? 'none'),
+      moduleFacet(r => r.unit?.module ?? 'none'),
       { key: 'state', label: 'Состояние', get: r => r.state ?? 'none', options: () => [['open', 'Открыто / не зачтено'], ['closed', 'Закрыто / зачтено']] },
       { key: 'unit', label: 'Тема', hidden: true, get: r => r.unit?.id ?? 'none', options: () => state.unit.map(id => [id, id]) }
     ],
     presets: [['Всё', {}], ['Проверки', { type: ['review'] }], ['Сессии', { type: ['session'] }], ['Ошибки', { grade: ['0', '1'] }], ['Открытые пробелы', { type: ['gap'], state: ['open'] }], ['Проекты', { type: ['project'] }]],
     sorts: {
       date: { label: 'По дате', get: r => r.date, dir: 'desc' },
+      subject: { label: 'По направлению', get: r => subjectRank(r.unit) },
+      module: { label: 'По модулю', get: r => r.unit?.module },
       grade: { label: 'По оценке', get: r => r.grade },
       id: { label: 'По коду темы', get: r => r.unit?.id },
       minutes: { label: 'По длительности', get: r => r.minutes, dir: 'desc' }
     },
     groups: {
-      day: { label: 'По дням', get: r => ({ key: r.date, label: day(r.date, true), rank: (state.sort === 'date' && state.dir === 'asc' ? 1 : -1) * Date.parse(r.date) }) },
+      day: { label: 'По дням', get: r => ({ key: r.date, label: day(r.date, true), rank: -Date.parse(r.date) }), sort: 'date' },
       topic: { label: 'По темам', get: r => r.unit ? { key: r.unit.id, label: `${r.unit.id} · ${r.unit.title}`, rank: r.unit.order } : { key: 'none', label: 'Без темы', rank: 1e6 } },
       type: { label: 'По типу', get: r => ({ key: r.type, label: TYPE[r.type], rank: Object.keys(TYPE).indexOf(r.type) }) },
       dim: { label: 'По критериям', get: r => r.dim ? { key: r.dim, label: DIM[r.dim], rank: 'KUPET'.indexOf(r.dim) } : { key: 'none', label: 'Без критерия', rank: 9 } },
@@ -303,7 +317,7 @@ function topicRow(u, words) {
       <small>${highlight(u.subjectName, words)}${u.required ? '' : ' · дополнительная'}${u.critical ? ' · <em class="amber">критический пробел</em>' : ''}</small>
       ${u.unlocked ? '' : `<small>Сначала ${esc(u.missing.join(', '))}</small>`}
       ${shown.map(c => `<small class="crit">${DIM[c.dim]}. ${highlight(c.text, words)}</small>`).join('')}</span>
-    <span class="row-side">${dims(u)}${statusPill(u)}${duePill(u.due)}${state.sort === 'blocks' && u.blocks ? pill('Ждут ' + topicsN(u.blocks)) : ''}</span>`, u.unlocked ? 'row' : 'row locked');
+    <span class="row-side">${dims(u)}${statusPill(u)}${duePill(u.due)}${state.sort.includes('blocks') && u.blocks ? pill('Ждут ' + topicsN(u.blocks)) : ''}</span>`, u.unlocked ? 'row' : 'row locked');
 }
 function reviewRow(c, words) {
   return topicLink(c.unit, `
@@ -348,7 +362,7 @@ function selectList(list) {
   if (words.length) base = base.filter(x => M.matches(normalize(list.text(x)), words));
   if (list.dates) base = base.filter(x => (!state.from || x.date >= state.from) && (!state.to || x.date <= state.to));
   const scoped = list.scopes ? base.filter(list.scopes[state.scope][1]) : base;
-  const items = M.sortItems(M.applyFacets(scoped, facets, state), list.sorts[state.sort].get, state.dir);
+  const items = M.sortLevels(M.applyFacets(scoped, facets, state), state.sort.map((k, i) => ({ get: list.sorts[k].get, dir: state.dir[i] })));
   return { facets, words, base, scoped, items };
 }
 
@@ -360,16 +374,42 @@ function listPage(list) {
       <input id="search" type="search" placeholder="${list.placeholder}" aria-label="Поиск в разделе" value="${esc(state.q)}" autocomplete="off">
       <button id="toggleFilters" class="narrow" aria-expanded="${filtersOpen}" aria-controls="facets"></button>
       <label class="select"><span>Группы</span><select id="group">${options(list.groups, state.group)}</select></label>
-      <label class="select"><span>Порядок</span><select id="sort">${options(list.sorts, state.sort)}</select></label>
-      <button id="direction"></button>
       ${list.views ? `<div class="segmented" role="group" aria-label="Вид">${Object.entries(list.views).map(([k, v]) => `<button id="view-${k}" data-view="${k}" title="${v[1]}" aria-label="${v[1]}">${v[0]}</button>`).join('')}</div>` : ''}
     </div>
+    <div id="sorts" class="sorts" role="group" aria-label="Сортировка"></div>
     <div id="facets" class="facets"></div>
     ${list.dates ? `<div class="dates"><label>С <input type="date" id="from" max="${model.today}" value="${esc(state.from)}"></label><label>По <input type="date" id="to" max="${model.today}" value="${esc(state.to)}"></label>
       <button data-period="7">7 дней</button><button data-period="30">30 дней</button><button data-period="">Всё время</button></div>` : ''}
     <div id="chips" class="chips"></div>
     <div id="summary" class="summary"></div>
     <div id="results"></div>`;
+}
+// Уровни сортировки: каждый следующий упорядочивает темы, равные по предыдущим.
+function sortControls(list) {
+  const option = (k, on) => `<option value="${k}" ${on ? 'selected' : ''}>${list.sorts[k].label}</option>`;
+  const free = Object.keys(list.sorts).filter(k => !state.sort.includes(k));
+  return state.sort.map((key, i) => {
+    const desc = state.dir[i] === 'desc', title = desc ? 'По убыванию' : 'По возрастанию', n = i ? ` ${i + 1}` : '';
+    return `<span class="sort-level"><label class="select"><span>${i ? 'затем' : 'Порядок'}</span><select id="sort-${i}" data-sort="${i}" aria-label="Сортировка${n}">${Object.keys(list.sorts).filter(k => k === key || free.includes(k)).map(k => option(k, k === key)).join('')}</select></label><button id="direction-${i}" data-direction="${i}" title="${title}" aria-label="Направление сортировки${n}: ${title.toLowerCase()}">${desc ? '↓' : '↑'}</button>${state.sort.length > 1 ? `<button id="unsort-${i}" data-unsort="${i}" title="Убрать" aria-label="Убрать сортировку «${list.sorts[key].label}»">×</button>` : ''}</span>`;
+  }).join('') + (free.length ? `<select id="addSort" class="add-sort" aria-label="Добавить уровень сортировки"><option value="">+ Ещё сортировка</option>${free.map(k => option(k)).join('')}</select>` : '');
+}
+function setSort(levels) {
+  // После уникального признака равных тем нет, следующие уровни ничего не меняют.
+  const unique = levels.findIndex(([k]) => LISTS[page].sorts[k].unique);
+  if (unique >= 0) levels = levels.slice(0, unique + 1);
+  const sort = levels.map(l => l[0]);
+  savePrefs(page, { sort });
+  setState({ sort, dir: levels.map(l => l[1]) });
+}
+const sortState = () => state.sort.map((k, i) => [k, state.dir[i]]);
+
+// Быстрая выборка заменяет только другую быструю выборку. Остальные фильтры остаются.
+const presetActive = preset => Object.keys(preset).length > 0 && Object.entries(preset).every(([k, v]) => sameSet(state[k], v));
+function presetState(list, preset) {
+  if (!Object.keys(preset).length) return clearFilters();
+  const next = {};
+  for (const [, other] of list.presets) if (presetActive(other)) for (const k of Object.keys(other)) next[k] = [];
+  return presetActive(preset) ? next : { ...next, ...structuredClone(preset) };
 }
 const sameSet = (a = [], b = []) => a.length === b.length && a.every(x => b.includes(x));
 
@@ -384,7 +424,7 @@ function updateList() {
   $('#before').innerHTML = list.before ? list.before() : '';
   $('#tabs').innerHTML = list.scopes
     ? Object.entries(list.scopes).map(([k, [label, test]]) => `<button id="scope-${k}" data-scope="${k}" aria-pressed="${state.scope === k}">${label}<i>${M.applyFacets(base.filter(test), facets, state).length}</i></button>`).join('')
-    : list.presets.map(([label, preset], i) => `<button id="preset-${i}" data-preset="${i}" aria-pressed="${facets.every(f => sameSet(state[f.key], preset[f.key]))}">${label}<i>${M.applyFacets(base, facets, preset).length}</i></button>`).join('');
+    : list.presets.map(([label, preset], i) => `<button id="preset-${i}" data-preset="${i}" aria-pressed="${Object.keys(preset).length ? presetActive(preset) : !selected.length}">${label}<i>${M.applyFacets(base, facets, presetActive(preset) ? state : { ...state, ...presetState(list, preset) }).length}</i></button>`).join('');
 
   $('#facets').classList.toggle('open', filtersOpen);
   $('#toggleFilters').textContent = 'Фильтры' + (selected.length ? ' · ' + selected.length : '');
@@ -402,10 +442,7 @@ function updateList() {
   $('#chips').innerHTML = selected.map(([f, v]) => `<button class="chip" data-remove="${f.key}" data-value="${esc(v)}" aria-label="Убрать фильтр ${esc(f.label)}">${esc(f.label)}: ${esc(f.options().find(o => String(o[0]) === v)?.[1] ?? v)} <b aria-hidden="true">×</b></button>`).join('')
     + (filtered ? '<button id="reset" class="link">Сбросить всё</button>' : '');
 
-  const desc = state.dir === 'desc';
-  $('#direction').textContent = desc ? '↓' : '↑';
-  $('#direction').title = desc ? 'По убыванию' : 'По возрастанию';
-  $('#direction').setAttribute('aria-label', 'Направление сортировки: ' + $('#direction').title.toLowerCase());
+  $('#sorts').innerHTML = sortControls(list);
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === state.view));
   document.querySelectorAll('[data-period]').forEach(b => b.setAttribute('aria-pressed', !state.to && (state.from || '') === periodStart(b.dataset.period)));
 
@@ -415,7 +452,10 @@ function updateList() {
     ${list.copy && items.length ? '<button id="copyList" class="link">Копировать список</button>' : ''}`;
 
   const rows = xs => `<div class="rows ${state.view === 'cards' ? 'cards' : ''}">${xs.map(x => list.row(x, words)).join('')}</div>`;
-  const groups = grouped ? M.groupItems(items, list.groups[state.group].get) : [];
+  // Если список отсортирован по тому же признаку, что и группы, группы идут в том же порядке.
+  const groupSort = list.groups[state.group].sort || state.group, level = state.sort.indexOf(groupSort);
+  let groups = grouped ? M.groupItems(items, list.groups[state.group].get) : [];
+  if (level >= 0) groups = M.sortItems(groups.map((g, order) => ({ ...g, order })), g => list.sorts[groupSort].get(g.items[0]), state.dir[level]);
   $('#results').innerHTML = !items.length ? `<div class="card">${empty(list.empty)}</div>`
     : !grouped ? rows(items)
     : groups.map(g => {
@@ -740,11 +780,12 @@ document.addEventListener('click', e => {
   else if ('track' in d) setState({ track: d.track });
   else if (!list) return;
   else if (d.scope) setState({ scope: d.scope, day: [] });
-  else if (d.preset) setState({ ...clearFilters(), ...structuredClone(list.presets[d.preset][1]) });
+  else if (d.preset) setState(presetState(list, list.presets[d.preset][1]));
   else if (d.remove) setState({ [d.remove]: state[d.remove].filter(v => v !== d.value) });
   else if (d.view) { savePrefs(page, { view: d.view }); setState({ view: d.view }); }
   else if ('period' in d) { $('#from').value = periodStart(d.period); $('#to').value = ''; setState({ from: periodStart(d.period), to: '' }); }
-  else if (b.id === 'direction') setState({ dir: state.dir === 'desc' ? 'asc' : 'desc' });
+  else if (d.direction) setSort(sortState().map(([k, dir], i) => [k, i === Number(d.direction) ? (dir === 'desc' ? 'asc' : 'desc') : dir]));
+  else if (d.unsort) { setSort(sortState().filter((_, i) => i !== Number(d.unsort))); $('#sort-0').focus({ preventScroll: true }); }
   else if (b.id === 'toggleFilters') { filtersOpen = !filtersOpen; updateList(); }
   else if (b.id === 'reset') {
     $('#search').value = '';
@@ -771,7 +812,16 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.key) setState({ [t.dataset.key]: t.checked ? [...state[t.dataset.key], t.value] : state[t.dataset.key].filter(v => v !== t.value) });
   else if (t.id === 'group') { savePrefs(page, { group: t.value }); setState({ group: t.value }); }
-  else if (t.id === 'sort') { savePrefs(page, { sort: t.value }); setState({ sort: t.value, dir: LISTS[page].sorts[t.value].dir || 'asc' }); }
+  else if (t.dataset.sort) {
+    const levels = sortState();
+    levels[t.dataset.sort] = [t.value, sortDir(LISTS[page], t.value)];
+    setSort(levels);
+  } else if (t.id === 'addSort' && t.value) {
+    // После сортировки по уникальному признаку равных тем не остаётся, поэтому новый уровень встаёт перед ней.
+    const list = LISTS[page], levels = sortState(), at = levels.findIndex(([k]) => list.sorts[k].unique);
+    levels.splice(at < 0 ? levels.length : at, 0, [t.value, sortDir(list, t.value)]);
+    setSort(levels);
+  }
   else if (t.id === 'from' || t.id === 'to') setState({ [t.id]: t.value });
   else if (t.id === 'by') setState({ by: t.value === 'order' ? '' : t.value });
 });
